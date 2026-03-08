@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulasi 3D Lompat Jauh Modern | IPG Darulaman</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        /* Gaya Asas Pelayar */
+        body { margin: 0; overflow: hidden; background-color: #1a1a1a; font-family: 'Inter', sans-serif; }
+        
+        /* Gaya Utama UI - GLASSMORPHISM 
+           Kunci: bg-opacity, backdrop-blur, clean border 
+        */
+        #ui-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            width: 320px;
+            
+            /* Warna Latar Separa Telus (Tailwind bg-slate-100/40 equivalent) */
+            background-color: rgba(241, 245, 249, 0.4);
+            
+            /* Kesan Kabur Latar Belakang (Kritikal untuk Glassmorphism) */
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px); /* Sokongan Safari */
+            
+            padding: 24px;
+            border-radius: 24px;
+            
+            /* Sempadan Halus Warna Putih */
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+            z-index: 100;
+        }
+
+        /* Gaya Kad Langkah Modern */
+        .step-card {
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            background-color: rgba(255, 255, 255, 0.2); /* Latar kad telus */
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .step-card:hover { 
+            background-color: rgba(255, 255, 255, 0.5); 
+            border-color: rgba(255, 255, 255, 0.6);
+            transform: translateY(-2px);
+        }
+        
+        /* Gaya Kad Langkah Aktif */
+        .step-active { 
+            background-color: rgba(37, 99, 235, 0.9); /* Biru pekat */
+            color: white !important; 
+            border-color: rgba(37, 99, 235, 1);
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+        }
+        
+        /* Elemen Canvass Three.js */
+        canvas { display: block; }
+    </style>
+</head>
+<body onload="init3D();">
+
+    <div id="ui-panel">
+        <h1 class="text-3xl font-extrabold mb-1 text-slate-900 tracking-tight text-center">LOMPAT JAUH</h1>
+        <p class="text-[10px] text-slate-500 mb-6 uppercase font-bold tracking-widest text-center">Spesifikasi Standard World Athletics</p>
+        
+        <div class="mb-6 text-center text-slate-700 bg-white/30 p-4 rounded-2xl border border-white/40 shadow-inner">
+            <p class="text-[10px] font-bold">HAKCIPTA DISEDIAKAN OLEH:</p>
+            <p class="text-[14px] text-blue-800 font-extrabold tracking-tight mt-0.5">Haniiff Faizal Bin Chek Ani</p>
+            <p class="text-[10px] text-slate-600 font-semibold leading-tight mt-0.5">Penyelaras MPU3411 Olahraga<br>IPG Darulaman</p>
+        </div>
+        
+        <div id="instruction-box" class="mb-5 bg-white/70 p-4 rounded-2xl border border-white/80 shadow-sm">
+            <h2 id="step-title" class="font-bold text-blue-800 text-sm">Sedia untuk Simulasi</h2>
+            <p id="step-desc" class="text-[11px] text-slate-700 leading-relaxed mt-1">Pilih langkah di bawah untuk melihat susun atur sektor.</p>
+        </div>
+
+        <div class="space-y-2" id="steps-container">
+            <div onclick="goToStep(1)" id="step-1" class="step-card p-3 rounded-2xl text-slate-800 shadow-sm">
+                <p class="text-xs font-semibold">1. Lorong Larian (Runway)</p>
+            </div>
+            <div onclick="goToStep(2)" id="step-2" class="step-card p-3 rounded-2xl text-slate-800 shadow-sm">
+                <p class="text-xs font-semibold">2. Papan Lonjakan & Penanda</p>
+            </div>
+            <div onclick="goToStep(3)" id="step-3" class="step-card p-3 rounded-2xl text-slate-800 shadow-sm">
+                <p class="text-xs font-semibold">3. Jarak Kelegaan (Clearance Zone)</p>
+            </div>
+            <div onclick="goToStep(4)" id="step-4" class="step-card p-3 rounded-2xl text-slate-800 shadow-sm">
+                <p class="text-xs font-semibold">4. Kotak Pasir (Landing Area)</p>
+            </div>
+        </div>
+        
+        <button onclick="resetSimulation()" class="mt-6 w-full py-3 bg-slate-900 text-white rounded-2xl text-xs font-bold hover:bg-black transition-all shadow-md shadow-slate-900/10">
+            Reset Pandangan
+        </button>
+    </div>
+
+    <script>
+        // --- LOGIK ENJIN 3D (THREE.JS) ---
+        let scene, camera, renderer, controls;
+        let objects = []; // Untuk simpan garisan rujukan
+        let runway, board, plasticine, pit, sand;
+
+        function init3D() {
+            scene = new THREE.Scene();
+            // Latar belakang langit biru cerah modern
+            scene.background = new THREE.Color(0xa7d8f5); 
+            scene.fog = new THREE.Fog(0xa7d8f5, 30, 120);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            // Kedudukan permulaan kamera
+            camera.position.set(5, 5, 8);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio); // Resolusi tinggi
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            // Kawalan Kamera (Orbit)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.target.set(0, 0, -2); // Fokus pada kawasan lonjakan
+            controls.enableDamping = true; // Pergerakan licin
+            controls.dampingFactor = 0.05;
+
+            // Pencahayaan Modern & Bersih
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+            scene.add(ambientLight);
+            const sunLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            sunLight.position.set(10, 25, 10);
+            sunLight.castShadow = true;
+            scene.add(sunLight);
+
+            // Padang Hijau (Ground)
+            const groundGeo = new THREE.PlaneGeometry(120, 120);
+            const groundMat = new THREE.MeshStandardMaterial({ color: 0x3d9e62, roughness: 1 });
+            const ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // --- PEMBINAAN MODEL 3D SEKTOR LOMPAT JAUH ---
+
+            // 1. Lorong Larian (Tartan Merah) - 40m x 1.22m
+            const runwayGeo = new THREE.PlaneGeometry(1.22, 40);
+            const runwayMat = new THREE.MeshStandardMaterial({ color: 0xdb4437, transparent: true, opacity: 0, roughness: 0.8 });
+            runway = new THREE.Mesh(runwayGeo, runwayMat);
+            runway.rotation.x = -Math.PI / 2;
+            runway.position.set(0, 0.01, 20); // Mula dari Z=0 bawa ke belakang Z=40
+            scene.add(runway);
+
+            // 2. Papan Lonjakan (Putih) - 1.22m x 20cm
+            const boardGeo = new THREE.BoxGeometry(1.22, 0.05, 0.20);
+            const boardMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
+            board = new THREE.Mesh(boardGeo, boardMat);
+            board.position.set(0, 0.025, -0.1); // Rapat di garisan Foul (Z=0)
+            scene.add(board);
+
+            // 3. Papan Penanda Plastisin (Merah Foul Line) - Lebar 10cm
+            const plasGeo = new THREE.BoxGeometry(1.22, 0.06, 0.10);
+            const plasMat = new THREE.MeshStandardMaterial({ color: 0xff0000, transparent: true, opacity: 0 });
+            plasticine = new THREE.Mesh(plasGeo, plasMat);
+            plasticine.position.set(0, 0.03, -0.25);
+            scene.add(plasticine);
+
+            // 4. Kotak Pasir (Sandpit Rangka) - Lebar 2.8m, Panjang 9m
+            const pitGeo = new THREE.BoxGeometry(2.8, 0.1, 9);
+            const pitMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0 }); // Simen rangka
+            pit = new THREE.Mesh(pitGeo, pitMat);
+            pit.position.set(0, 0.05, -6.5); // Jarak 2m dari papan (Mula Z=-2 hingga -11)
+            scene.add(pit);
+
+            // 5. Pasir halus dalam kotak
+            const sandGeo = new THREE.BoxGeometry(2.6, 0.12, 8.8);
+            const sandMat = new THREE.MeshStandardMaterial({ color: 0xfde047, transparent: true, opacity: 0, roughness: 1 }); // Kuning pasir
+            sand = new THREE.Mesh(sandGeo, sandMat);
+            sand.position.set(0, 0.06, -6.5);
+            scene.add(sand);
+
+            // Tetapan tetingkap apabila ditukar saiz
+            window.addEventListener('resize', onWindowResize, false);
+            animate(); // Mulakan render loop
+        }
+
+        // --- FUNGSI NAVIGASI SIMULASI ---
+
+        // Melukis garisan ukuran teknikal di udara (Putih/Kuning/Hijau)
+        function createLine(start, end, color = 0xffffff) {
+            const material = new THREE.LineBasicMaterial({ color: color, linewidth: 3 });
+            const points = [new THREE.Vector3(start.x, 0.15, start.z), new THREE.Vector3(end.x, 0.15, end.z)];
+            const geometry = new THREE.BufferGeometry().setFromPoints(points);
+            const line = new THREE.Line(geometry, material);
+            scene.add(line);
+            objects.push(line);
+        }
+
+        // Membersihkan garisan rujukan lama & warna kad langkah
+        function clearLines() {
+            objects.forEach(obj => scene.remove(obj));
+            objects = [];
+            // Reset gaya kad langkah
+            document.querySelectorAll('.step-card').forEach(c => {
+                c.classList.remove('step-active');
+            });
+        }
+
+        // Menukar fokus kamera & visibiliti model mengikut langkah pengajaran
+        function goToStep(step) {
+            clearLines();
+            document.getElementById(`step-${step}`).classList.add('step-active'); // Set kad aktif
+            const title = document.getElementById('step-title');
+            const desc = document.getElementById('step-desc');
+
+            switch(step) {
+                case 1:
+                    title.innerText = "1. Lorong Larian (Runway)";
+                    desc.innerText = "Lorong berturap sintetik minimum 40 meter panjang, lebar standard 1.22 meter.";
+                    // Tetapan visibiliti
+                    runway.material.opacity = 1; board.material.opacity = 0; pit.material.opacity = 0; sand.material.opacity = 0; plasticine.material.opacity = 0;
+                    // Ubah pandangan kamera
+                    camera.position.set(4, 6, 15);
+                    controls.target.set(0, 0, 18);
+                    // Tunjuk ukuran 40m (Garis Merah)
+                    createLine({x: -0.8, z: 0}, {x: -0.8, z: 40}, 0xff0000); 
+                    break;
+                case 2:
+                    title.innerText = "2. Papan Lonjakan & Penanda";
+                    desc.innerText = "Papan putih 1.22m x 20cm ditanam separas tanah. Di hadapannya diletakkan penanda plastisin merah selebar 10cm.";
+                    runway.material.opacity = 1; board.material.opacity = 1; plasticine.material.opacity = 1;
+                    pit.material.opacity = 0; sand.material.opacity = 0;
+                    // Zoom rapat ke papan
+                    camera.position.set(2.5, 2.5, 2.5);
+                    controls.target.set(0, 0, 0);
+                    break;
+                case 3:
+                    title.innerText = "3. Jarak Kelegaan (Clearance Zone)";
+                    desc.innerText = "Jarak dari hujung papan lonjakan ke permulaan kotak pasir (Landing Area) mestilah antara 1 meter hingga 3 meter. (Contoh simulasi: 2 meter).";
+                    runway.material.opacity = 1; board.material.opacity = 1; plasticine.material.opacity = 1;
+                    pit.material.opacity = 0.2; sand.material.opacity = 0.2; // Separa telus
+                    
+                    camera.position.set(3, 3, 1.5);
+                    controls.target.set(0, 0, -1);
+                    // Garis Kuning tunjuk jarak kelegaan
+                    createLine({x: 0, z: -0.35}, {x: 0, z: -2.0}, 0xffff00); 
+                    break;
+                case 4:
+                    title.innerText = "4. Kotak Pasir (Landing Area)";
+                    desc.innerText = "Kawasan pendaratan diisi pasir sekurang-kurangnya 2.75 meter lebar dan 9 meter panjang.";
+                    runway.material.opacity = 1; board.material.opacity = 1; plasticine.material.opacity = 1;
+                    pit.material.opacity = 1; sand.material.opacity = 1;
+                    
+                    camera.position.set(6, 6, -6);
+                    controls.target.set(0, 0, -6.5);
+                    // Garis Hijau tunjuk lebar & panjang kotak pasir
+                    createLine({x: -1.4, z: -2}, {x: -1.4, z: -11}, 0x00ff00); // Panjang
+                    createLine({x: -1.4, z: -11}, {x: 1.4, z: -11}, 0x00ff00); // Lebar
+                    break;
+            }
+        }
+
+        // Reset semua visibiliti & kedudukan kamera asal
+        function resetSimulation() {
+            clearLines();
+            runway.material.opacity = 0; board.material.opacity = 0; plasticine.material.opacity = 0;
+            pit.material.opacity = 0; sand.material.opacity = 0;
+            document.getElementById('step-title').innerText = "Sedia untuk Simulasi";
+            document.getElementById('step-desc').innerText = "Pilih langkah di bawah untuk melihat susun atur sektor.";
+            // Kamera kedudukan permulaan
+            camera.position.set(5, 5, 8);
+            controls.target.set(0, 0, -2);
+        }
+
+        // Kemaskini tetingkap apabila diubah saiz
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Render Loop
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update(); // Update orbit controls damping
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
